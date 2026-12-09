@@ -14,8 +14,11 @@ import bcrypt #using this for password hashing
 
 from pydantic import BaseModel,Field,field_validator
 
+from app.whoami import router as whoami_router
 
 app = FastAPI(title="Messenger Application",description="Backend API for secure messaging and communication medium between fontend and database.",version="1.0.0")
+
+app.include_router(whoami_router)
 
 @app.get("/")
 #simple function for testing
