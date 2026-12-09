@@ -32,9 +32,17 @@ def connect_chat_server(sIP, sPort):
         reader = cfd.makefile("r", encoding="utf-8")
         response = reader.readline().strip()
         print(response)
-
+        
         if response == "Username Already Taken!":
             return
+                
+        print("Commands:")
+        print("/dm username message - Send dm")
+        print("/create groupname - Create Group")
+        print("/join groupname - Join Group")
+        print("/leave groupname - Leave Group")
+        print("/group groupname message - Send Group Nessage")
+        print("/quit - Disconnect")
         
         rcvThread = threading.Thread(target = receive_messages, args = (reader,), daemon = True)
         rcvThread.start()
