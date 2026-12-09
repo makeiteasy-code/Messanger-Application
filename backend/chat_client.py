@@ -1,4 +1,3 @@
-
 import socket
 import threading
 
@@ -42,6 +41,9 @@ def connect_chat_server(sIP, sPort):
         print("/join groupname - Join Group")
         print("/leave groupname - Leave Group")
         print("/group groupname message - Send Group Nessage")
+        print("/addcontact username - Add Cntact")
+        print("/removecontact username - Remove Contact")
+        print("/contacts - View Cntacts")
         print("/quit - Disconnect")
         
         rcvThread = threading.Thread(target = receive_messages, args = (reader,), daemon = True)
