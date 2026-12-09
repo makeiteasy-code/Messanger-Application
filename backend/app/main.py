@@ -7,14 +7,14 @@ import socket
 from sqlalchemy import text,or_
 from sqlalchemy.exc import IntegrityError
 from app.database import engine,SessionLocal
-from app.models import User
+from app.models import User,Record
 import re #using it for email format verification
 import bcrypt #using this for password hashing
 from pydantic import BaseModel,Field,field_validator
 from app.whoami import router as whoami_router
 from datetime import datetime, timedelta, timezone
 import jwt
-
+from cryptography.fernet import Fernet, InvalidToken
 app = FastAPI(title="Messenger Application",description="Backend API for secure messaging and communication medium between fontend and database.",version="1.0.0")
 
 app.include_router(whoami_router)
@@ -77,6 +77,10 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     identifier: str = Field(min_length=1)
     password: str = Field(min_length=1)
+
+class RecordCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    content: str = Field(min_length=1, max_length=1000)
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
@@ -175,7 +179,7 @@ def get_current_user(request: Request):
         payload = jwt.decode(token,secret_key,algorithms=["HS256"])
         user_id = int(payload["sub"])
     except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
-        raise HTTPException(status_code=401,etail="Invalid or expired token")
+        raise HTTPException(status_code=401,detail="Invalid or expired token")
 
     db = SessionLocal()
 
@@ -225,7 +229,7 @@ def change_password(data: ChangePasswordRequest, request: Request):
         user_id = int(payload["sub"])
 
     except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
-        raise HTTPException(tatus_code=401,detail="Invalid or expired token")
+        raise HTTPException(status_code=401,detail="Invalid or expired token")
 
     db = SessionLocal()
     try:
@@ -258,7 +262,7 @@ def admin_dashboard(request: Request):
         user_id = int(payload["sub"])
 
     except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
-        raise HTTPException(tatus_code=401,detail="Invalid or expired token")
+        raise HTTPException(status_code=401,detail="Invalid or expired token")
     db = SessionLocal()
     try:
         user = db.query(User).filter(User.id == user_id).first()
@@ -274,3 +278,87 @@ def admin_dashboard(request: Request):
         }
     finally:
         db.close()
+
+
+def get_fernet():
+    key = os.getenv("FERNET_KEY")
+    if not key:
+        raise HTTPException(status_code=500,detail="Encryption key is not configured")
+    return Fernet(key.encode())
+
+def encrypt_content(content: str) -> str:
+    encrypted = get_fernet().encrypt(content.encode("utf-8"))
+    return encrypted.decode("utf-8")
+
+def decrypt_content(encrypted_content: str) -> str:
+    try:
+        decrypted = get_fernet().decrypt(encrypted_content.encode("utf-8"))
+        return decrypted.decode("utf-8")
+
+    except InvalidToken:
+        raise HTTPException(status_code=500,detail="Unable to decrypt record")
+
+def get_logged_in_user(request: Request, db):
+    token = request.cookies.get("access_token")
+    if not token:
+        raise HTTPException(status_code=401,detail="Not authenticated")
+    try:
+        payload = jwt.decode(token,os.getenv("JWT_SECRET"),algorithms=["HS256"])
+        user_id = int(payload["sub"])
+    except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
+        raise HTTPException(status_code=401,detail="Invalid or expired token")
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=401,detail="User not found")
+
+    return user
+
+@app.post("/api/v1/records", status_code=201)
+def create_record(data: RecordCreateRequest, request: Request):
+    db = SessionLocal()
+    try:
+        user = get_logged_in_user(request, db)
+        record = Record(user_id=user.id,title=data.title.strip(),encrypted_content=encrypt_content(data.content))
+
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+
+        return {
+            "message": "Record created successfully",
+            "id": record.id,
+            "title": record.title,
+            "content": data.content,
+            "created_at": record.created_at
+        }
+
+    finally:
+        db.close()
+
+@app.get("/api/v1/records")
+def get_records(request: Request):
+    db = SessionLocal()
+    try:
+        user = get_logged_in_user(request, db)
+        records = db.query(Record).filter(Record.user_id == user.id).all()
+
+        return {
+            "records": [
+                {
+                    "id": record.id,
+                    "title": record.title,
+                    "content": decrypt_content(record.encrypted_content),
+                    "created_at": record.created_at
+                }
+                for record in records
+            ]
+        }
+
+    finally:
+        db.close()
+
+
+
+
+
+

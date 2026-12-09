@@ -14,4 +14,4 @@ venv/
 .idea/
 .DS_Store
 
-.cookies
+cookies.txt
