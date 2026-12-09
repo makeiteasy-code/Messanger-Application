@@ -1,20 +1,19 @@
 #fastapi for http configs like request and its validationn
-from fastapi import FastAPI,HTTPException,Request
+from fastapi import FastAPI,HTTPException,Request,Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 import os
 import socket
-from sqlalchemy import text
+from sqlalchemy import text,or_
 from sqlalchemy.exc import IntegrityError
 from app.database import engine,SessionLocal
 from app.models import User
-
 import re #using it for email format verification
 import bcrypt #using this for password hashing
-
 from pydantic import BaseModel,Field,field_validator
-
 from app.whoami import router as whoami_router
+from datetime import datetime, timedelta, timezone
+import jwt
 
 app = FastAPI(title="Messenger Application",description="Backend API for secure messaging and communication medium between fontend and database.",version="1.0.0")
 
@@ -75,7 +74,9 @@ class RegisterRequest(BaseModel):
             raise ValueError("Password is too long")
         return value
 
-
+class LoginRequest(BaseModel):
+    identifier: str = Field(min_length=1)
+    password: str = Field(min_length=1)
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
@@ -121,5 +122,125 @@ def register(data: RegisterRequest):
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=400,detail="Username or email already exists")
+    finally:
+        db.close()
+
+@app.post("/api/v1/auth/login")
+def login(data: LoginRequest, response: Response):
+    db = SessionLocal()
+    try:
+        identifier = data.identifier.strip()
+        user = db.query(User).filter(or_(User.username == identifier,User.email == identifier.lower())).first()
+
+        if not user or not bcrypt.checkpw(data.password.encode("utf-8"),user.password_hash.encode("utf-8")):
+            raise HTTPException(status_code=401,detail="Invalid username/email or password")
+
+        secret_key = os.getenv("JWT_SECRET")
+
+        if not secret_key:
+            raise HTTPException(status_code=500,detail="JWT secret is not configured")
+
+        payload = {
+            "sub": str(user.id),
+            "role": user.role,
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=30)
+        }
+
+        token = jwt.encode(payload,secret_key,algorithm="HS256")
+
+        response.set_cookie(key="access_token",value=token,httponly=True,secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",samesite="strict",max_age=1800,path="/")
+
+        return {
+            "message": "Login successful",
+            "user": {
+                "id": user.id,
+                "username": user.username,
+                "email": user.email,
+                "role": user.role
+            }
+        }
+
+    finally:
+        db.close()
+
+@app.get("/api/v1/auth/me")
+def get_current_user(request: Request):
+
+    token = request.cookies.get("access_token")
+    if not token:
+        raise HTTPException(status_code=401,detail="Not authenticated")
+
+    secret_key = os.getenv("JWT_SECRET")
+    try:
+        payload = jwt.decode(token,secret_key,algorithms=["HS256"])
+        user_id = int(payload["sub"])
+    except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
+        raise HTTPException(status_code=401,etail="Invalid or expired token")
+
+    db = SessionLocal()
+
+    try:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=401,detail="User not found")
+
+        return {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "role": user.role
+        }
+
+    finally:
+        db.close()
+
+@app.post("/api/v1/auth/logout")
+def logout(response: Response):
+    response.delete_cookie(key="access_token",httponly=True,secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="strict",path="/")
+
+    return {
+        "message": "Logout successful"
+    }
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=8)
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value):
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password is too long")
+        return value
+
+
+@app.put("/api/v1/auth/change-password")
+def change_password(data: ChangePasswordRequest, request: Request):
+    token = request.cookies.get("access_token")
+    if not token:
+        raise HTTPException(status_code=401,detail="Not authenticated")
+
+    secret_key = os.getenv("JWT_SECRET")
+    try:
+        payload = jwt.decode(token,secret_key,algorithms=["HS256"])
+        user_id = int(payload["sub"])
+
+    except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
+        raise HTTPException(tatus_code=401,detail="Invalid or expired token")
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=401,detail="User not found")
+
+        if not bcrypt.checkpw(data.current_password.encode("utf-8"),user.password_hash.encode("utf-8")):
+            raise HTTPException(status_code=400,detail="Current password is incorrect")
+
+        user.password_hash = bcrypt.hashpw(data.new_password.encode("utf-8"),bcrypt.gensalt()).decode("utf-8")
+        db.commit()
+        return {
+            "message": "Password changed successfully"
+        }
+
     finally:
         db.close()
