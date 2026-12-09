@@ -244,3 +244,33 @@ def change_password(data: ChangePasswordRequest, request: Request):
 
     finally:
         db.close()
+
+@app.get("/api/v1/admin/dashboard")
+def admin_dashboard(request: Request):
+    token = request.cookies.get("access_token")
+    if not token:
+        raise HTTPException(status_code=401,detail="Not authenticated")
+
+
+    secret_key = os.getenv("JWT_SECRET")
+    try:
+        payload = jwt.decode(token,secret_key,algorithms=["HS256"])
+        user_id = int(payload["sub"])
+
+    except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
+        raise HTTPException(tatus_code=401,detail="Invalid or expired token")
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=401,detail="User not found")
+
+        if user.role != "admin":
+            raise HTTPException(status_code=403,detail="Admin access required")
+        return {
+            "message": "Welcome to the admin dashboard",
+            "username": user.username,
+            "role": user.role
+        }
+    finally:
+        db.close()
