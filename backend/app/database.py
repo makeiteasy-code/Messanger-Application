@@ -14,8 +14,18 @@ DATABASE_URL = URL.create(
     port=int(os.getenv("DB_PORT")),
     database=os.getenv("DB_NAME")
 )
-#this function will create the connection between db and application
+#this function will create the connection between db and appl
 engine = create_engine(
     DATABASE_URL,
     pool_pre_ping=True
 )
+
+SessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    autocommit=False
+)
+
+
+class Base(DeclarativeBase):
+    pass
