@@ -12,6 +12,7 @@ import re #using it for email format verification
 import bcrypt #using this for password hashing
 from pydantic import BaseModel,Field,field_validator
 from app.whoami import router as whoami_router
+from app.whoami import find_server_ip
 from datetime import datetime, timedelta, timezone
 import jwt
 from cryptography.fernet import Fernet, InvalidToken
@@ -41,7 +42,7 @@ def health():
         db_reachable = False
     return {
         "hostname": socket.gethostname(),
-        "ip": os.getenv("SERVER_IP"),
+        "ip": os.getenv("SERVER_IP")or find_server_ip(),
         "db_reachable": db_reachable
     }
 
