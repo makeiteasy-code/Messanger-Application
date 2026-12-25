@@ -1,9 +1,10 @@
 <script setup>
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useAuth } from '../stores/auth'
 
 const router = useRouter()
-
+const auth = useAuth()
 const identifier = ref('')
 const password = ref('')
 const error = ref('')
@@ -31,6 +32,7 @@ const login = async () => {
             throw new Error(data.detail || 'Login failed')
         }
 
+        await auth.checkAuth()
         router.push('/records')
     }catch (err) {
         error.value = err.message || 'Unable to connect to server'
