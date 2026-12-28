@@ -4,7 +4,7 @@ import threading
 # dict of groups & members
 groups = {}
 
-# dict ofuseers and sockets
+# dict ofuseers and sockets a
 clients = {}
 clients_lock = threading.Lock()
 
@@ -18,7 +18,7 @@ contacts = {}
 def dm(src, dest, msg, srcSocket):
     with clients_lock:
         destSocket = clients.get(dest)
-        
+
         if destSocket is None:
             offline_messages.setdefault(dest, []).append(f"[DM] {src}: {msg}")
 
@@ -68,6 +68,20 @@ def show_contacts(username, cfd):
 
     contact_list = ", ".join(sorted(user_contacts))
     cfd.sendall(f"Your Contacts: {contact_list}\n".encode("utf-8"))
+
+def show_groups(username, cfd):
+    with clients_lock:
+        user_groups = [
+            name for name, members in groups.items()
+            if username in members
+        ]
+
+    if not user_groups:
+        cfd.sendall("Your Groups: None\n".encode("utf-8"))
+        return
+
+    group_list = ", ".join(sorted(user_groups))
+    cfd.sendall(f"Your Groups: {group_list}\n".encode("utf-8"))
 
 # sed saved messages
 def send_offline_messages(username, cfd):
@@ -122,7 +136,7 @@ def join_group(username, groupName, cfd):
             return
 
         groups[groupName].add(username)
-        
+
     cfd.sendall(f"Joined Group {groupName}!\n".encode("utf-8"))
 
 # leave group
@@ -179,12 +193,12 @@ def connect_client(cfd, clientAddress):
 
         print(f"{username} Connected Froom {clientAddress}")
         cfd.sendall("Connected To Chat Serveer!\n".encode("utf-8"))
-        
+
         # send pendimg mesagges
         send_offline_messages(username, cfd)
 
         broadcast(f"{username} Joined!", sender = username)
-        
+
         while (True):
             msg = reader.readline()
             if not msg:
@@ -193,7 +207,7 @@ def connect_client(cfd, clientAddress):
             msg = msg.strip()
             if not msg:
                 continue
-            
+
             if msg.startswith("/create "):
                 split = msg.split(" ", 1)
 
@@ -279,14 +293,15 @@ def connect_client(cfd, clientAddress):
 
             elif msg == "/contacts":
                 show_contacts(username, cfd)
-            
+            elif msg == "/groups":
+                show_groups(username, cfd)
             else:
                 if msg.startswith("/"):
                     cfd.sendall("ERROR: Invalid Command!\n".encode("utf-8"))
                 else:
                     print(f"{username}: {msg}")
                     broadcast(f"{username}: {msg}", sender=username)
-                
+
     except OSError as error:
         print(f"ERROR: {error}")
 
@@ -296,17 +311,10 @@ def connect_client(cfd, clientAddress):
                 if clients.get(username) == cfd:
                     del clients[username]
 
-                for group_name in list(groups.keys()):
-                    groups[group_name].discard(username)
-
-                    if not groups[group_name]:
-                        del groups[group_name]
-
             broadcast(f"{username} Left The Chat Server!")
-            
-        cfd.close()
-        print(f"Cloisng Connectiom For: {username}")
 
+        cfd.close()
+        print(f"Closing Connection For: {username}")
 # bind sovket to server, accept incoming client messages & connect them
 def run_chat_server(sHost, sPort):
     sfd = None

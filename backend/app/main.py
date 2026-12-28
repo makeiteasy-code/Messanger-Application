@@ -13,13 +13,14 @@ import bcrypt #using this for password hashing
 from pydantic import BaseModel,Field,field_validator
 from app.whoami import router as whoami_router
 from app.whoami import find_server_ip
+from app.chat import router as chat_router
 from datetime import datetime, timedelta, timezone
 import jwt
 from cryptography.fernet import Fernet, InvalidToken
 app = FastAPI(title="Messenger Application",description="Backend API for secure messaging and communication medium between fontend and database.",version="1.0.0")
 
 app.include_router(whoami_router)
-
+app.include_router(chat_router, prefix="/api/v1")
 @app.get("/")
 #simple function for testing
 def home():
