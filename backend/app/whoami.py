@@ -27,6 +27,7 @@ def find_server_ip():
 
 def whoami(request: Request):
     cIP = request.client.host
+    realIP = request.headers.get("X-Real-IP")
 
     sIP = os.getenv("SERVER_IP")
 
@@ -40,6 +41,7 @@ def whoami(request: Request):
 
     return {
         "client_ip": cIP,
+        "real_client_ip": realIP,
         "server_ip": sIP,
         "connection_type": connection
     }
